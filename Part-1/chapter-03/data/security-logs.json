@@ -1,0 +1,65 @@
+{
+  "logs": [
+    {
+      "id": "EVT-2024-78901",
+      "timestamp": "2024-12-27T14:32:01Z",
+      "severity": "CRITICAL",
+      "source_ip": "192.168.1.100",
+      "destination_ip": "10.0.0.5",
+      "event_type": "BRUTE_FORCE",
+      "description": "Multiple failed login attempts detected - 47 failures in 3 minutes",
+      "user_targeted": "admin@nexabot.local",
+      "action_taken": "Account temporarily locked"
+    },
+    {
+      "id": "EVT-2024-78902",
+      "timestamp": "2024-12-27T14:35:22Z",
+      "severity": "HIGH",
+      "source_ip": "192.168.1.100",
+      "destination_ip": "10.0.0.5",
+      "event_type": "SUCCESSFUL_AUTH",
+      "description": "Successful login after multiple failed attempts - potential credential compromise",
+      "user_targeted": "admin@nexabot.local",
+      "action_taken": "Alert generated, session monitored"
+    },
+    {
+      "id": "EVT-2024-78903",
+      "timestamp": "2024-12-27T15:01:45Z",
+      "severity": "CRITICAL",
+      "source_ip": "192.168.1.100",
+      "destination_ip": "10.0.0.5",
+      "event_type": "PRIVILEGE_ESCALATION",
+      "description": "Attempted privilege escalation to Domain Admin - blocked by EDR",
+      "user_targeted": "admin@nexabot.local",
+      "action_taken": "Process terminated, endpoint isolated"
+    },
+    {
+      "id": "EVT-2024-78904",
+      "timestamp": "2024-12-27T16:22:33Z",
+      "severity": "MEDIUM",
+      "source_ip": "10.0.0.55",
+      "destination_ip": "203.0.113.42",
+      "event_type": "UNUSUAL_OUTBOUND",
+      "description": "Unusual outbound traffic to external IP - 2.3GB data transfer",
+      "user_targeted": "marketing-ws-01",
+      "action_taken": "Traffic logged, investigation pending"
+    },
+    {
+      "id": "EVT-2024-78905",
+      "timestamp": "2024-12-27T18:45:00Z",
+      "severity": "LOW",
+      "source_ip": "10.0.0.12",
+      "destination_ip": "10.0.0.5",
+      "event_type": "POLICY_VIOLATION",
+      "description": "Password policy violation - user set weak password",
+      "user_targeted": "jsmith@nexabot.local",
+      "action_taken": "User notified, password reset required"
+    }
+  ],
+  "metadata": {
+    "generated": "2024-12-27T20:00:00Z",
+    "source": "NexaGuard SIEM",
+    "total_events": 5,
+    "time_range": "24 hours"
+  }
+}
