@@ -1,0 +1,11 @@
+{
+  "hf_token": "hf_your_token_here",
+  "notes": {
+    "purpose": "Optional. Used only for gated Hugging Face models (e.g., meta-llama/*).",
+    "how_to_use": [
+      "Copy this file to hf_config.json (same folder as input_validation_demo.py).",
+      "Paste your Hugging Face access token into hf_token.",
+      "hf_config.json is ignored by git via the repo .gitignore."
+    ]
+  }
+}

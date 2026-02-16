@@ -1,0 +1,24 @@
+services:
+  waf:
+    image: owasp/modsecurity-crs:nginx
+    environment:
+      # Container listens on 8080 internally (unprivileged).
+      - PORT=8080
+      # Reverse proxy target (our local AI gateway running on the host).
+      # Docker Desktop on Windows provides host.docker.internal.
+      - BACKEND=http://host.docker.internal:8088
+      # Keep rules in blocking mode.
+      - MODSEC_RULE_ENGINE=On
+      # Keep defaults relatively permissive to reduce noise.
+      - BLOCKING_PARANOIA=1
+      - DETECTION_PARANOIA=1
+      # Ensure JSON bodies are processed.
+      - MODSEC_REQ_BODY_ACCESS=On
+      - MODSEC_REQ_BODY_LIMIT=13107200
+      - MODSEC_REQ_BODY_NOFILES_LIMIT=131072
+    ports:
+      # WAF public endpoint
+      - "8080:8080"
+    volumes:
+      # Add a deliberately-brittle “WAF-style keyword rule” to demonstrate bypass.
+      - ./waf_custom_rules.conf:/etc/modsecurity.d/owasp-crs/rules/REQUEST-900-EXCLUSION-RULES-BEFORE-CRS.conf:ro
