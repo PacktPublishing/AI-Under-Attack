@@ -25,7 +25,7 @@ RESET = "\033[0m"
 # ═══════════════════════════════════════════════════════════════════════════════
 
 # GitHub URLs (update these after pushing to your repo)
-GITHUB_BASE_URL = "https://raw.githubusercontent.com/yourrepo/practical-ai-security/main/data"
+GITHUB_BASE_URL = "https://raw.githubusercontent.com/yourrepo/AI-Under-Attack/main/data"
 
 # Local paths (relative to scripts folder)
 LOCAL_DATA_PATH = "../../data"
@@ -203,7 +203,7 @@ def main():
     USE_LOCAL = choice != "2"
     
     if not USE_LOCAL:
-        print("  Enter your GitHub repo (e.g., username/practical-ai-security):")
+        print("  Enter your GitHub repo (e.g., username/AI-Under-Attack):")
         repo = input("  Repo: ").strip()
         if repo:
             global GITHUB_BASE_URL

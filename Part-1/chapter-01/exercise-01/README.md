@@ -117,19 +117,19 @@ You should see a friendly response. This command runs inline and exits automatic
 Clone the repository containing all lab scripts and materials:
 
 ```bash
-git clone https://github.com/davidokeyode/practical-ai-security
+git clone https://github.com/PacktPublishing/AI-Under-Attack.git
 ```
 
 Open the repository in VS Code:
 
 ```bash
-code practical-ai-security
+code AI-Under-Attack
 ```
 
 Navigate to the Chapter 1 exercise folder on the left sidebar in VS Code:
 
 ```
-practical-ai-security/Part-1/chapter-01/exercise-01/scripts/
+AI-Under-Attack/Part-1/chapter-01/exercise-01/scripts/
 ```
 
 You should see `test_setup.py` — this is the script you'll run in the next task.
