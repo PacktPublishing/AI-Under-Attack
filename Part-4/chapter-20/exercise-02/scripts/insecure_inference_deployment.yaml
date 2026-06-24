@@ -1,0 +1,190 @@
+# NexaGuard Inference Service - INSECURE CONFIGURATION
+# This manifest demonstrates common security misconfigurations
+# found in ML/AI workload deployments.
+#
+# DO NOT USE IN PRODUCTION - For educational purposes only
+#
+# Issues to identify:
+# 1. Running as root
+# 2. Privileged container
+# 3. No resource limits
+# 4. Secrets in environment variables (hardcoded!)
+# 5. No network policy
+# 6. hostPath volume
+# 7. No read-only root filesystem
+# 8. All capabilities allowed
+# 9. Image not pinned to digest
+# 10. No security context
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nexaguard-inference
+  namespace: ml-serving
+  labels:
+    app: nexaguard-inference
+    version: v1.0.0
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: nexaguard-inference
+  template:
+    metadata:
+      labels:
+        app: nexaguard-inference
+        version: v1.0.0
+    spec:
+      # INSECURE: No service account specified (uses default)
+      # Missing: serviceAccountName: nexaguard-inference-sa
+      
+      containers:
+      - name: inference-server
+        # INSECURE: Image tag "latest" is mutable
+        # Should use: image with SHA256 digest
+        image: nexabot/nexaguard:latest
+        
+        ports:
+        - containerPort: 8080
+          name: http
+          protocol: TCP
+        - containerPort: 9090
+          name: metrics
+          protocol: TCP
+        
+        # INSECURE: Secrets hardcoded in environment variables!
+        # These API keys are worth $50,000/month in usage
+        env:
+        - name: MODEL_API_KEY
+          value: "sk-nexabot-prod-12345-abcdef"
+        - name: OPENAI_API_KEY
+          value: "sk-proj-xxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        - name: ANTHROPIC_API_KEY
+          value: "sk-ant-xxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        - name: DATABASE_PASSWORD
+          value: "NexaGuard2024!Prod"
+        - name: AWS_ACCESS_KEY_ID
+          value: "AKIAIOSFODNN7EXAMPLE"
+        - name: AWS_SECRET_ACCESS_KEY
+          value: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+        
+        # INSECURE: Privileged security context
+        securityContext:
+          # CRITICAL: Running as root
+          runAsUser: 0
+          # CRITICAL: Privileged mode (full host access)
+          privileged: true
+          # Missing: runAsNonRoot: true
+          # Missing: readOnlyRootFilesystem: true
+          # Missing: allowPrivilegeEscalation: false
+          # Missing: capabilities: drop: [ALL]
+        
+        # INSECURE: No resource limits
+        # ML inference can consume unbounded memory/CPU
+        # Missing: resources block with limits
+        
+        volumeMounts:
+        - name: model-cache
+          mountPath: /models
+        - name: tmp-volume
+          mountPath: /tmp
+        
+        # Basic health checks (this part is okay)
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 8080
+          initialDelaySeconds: 5
+          periodSeconds: 5
+      
+      volumes:
+      # INSECURE: hostPath volume exposes host filesystem
+      # Should use PersistentVolumeClaim instead
+      - name: model-cache
+        hostPath:
+          path: /data/models
+          type: DirectoryOrCreate
+      
+      - name: tmp-volume
+        emptyDir: {}
+      
+      # INSECURE: No pod security context
+      # Missing: securityContext at pod level
+      
+      # INSECURE: No node affinity for GPU nodes
+      # ML workloads should be scheduled on appropriate nodes
+      
+      # Missing: Pod disruption budget for availability
+
+---
+# INSECURE: No NetworkPolicy defined
+# By default, all pods can communicate with all other pods
+# Inference service should only receive traffic from API gateway
+# and should have restricted egress
+
+# Missing: NetworkPolicy resource
+
+---
+# INSECURE: No PodDisruptionBudget
+# Production ML services need availability guarantees
+
+# Missing: PodDisruptionBudget resource
+
+---
+# INSECURE: Default service account
+# Should create dedicated service account with minimal permissions
+
+# Missing: ServiceAccount resource with appropriate RBAC
+
+---
+# Service (this part is relatively okay, but could use more restrictions)
+apiVersion: v1
+kind: Service
+metadata:
+  name: nexaguard-inference-svc
+  namespace: ml-serving
+spec:
+  selector:
+    app: nexaguard-inference
+  ports:
+  - port: 80
+    targetPort: 8080
+    name: http
+  - port: 9090
+    targetPort: 9090
+    name: metrics
+  type: ClusterIP
+
+---
+# =============================================================================
+# SUMMARY OF SECURITY ISSUES:
+#
+# CRITICAL:
+# - Secrets hardcoded in environment variables (6 credentials exposed!)
+# - Container runs as root (UID 0)
+# - Privileged mode enabled (full host access)
+# - No resource limits (DoS vulnerability)
+#
+# HIGH:
+# - hostPath volume (host filesystem access)
+# - No NetworkPolicy (unrestricted network access)
+# - Image uses mutable "latest" tag
+# - No read-only root filesystem
+#
+# MEDIUM:
+# - Default service account
+# - All capabilities allowed
+# - No PodDisruptionBudget
+# - No pod security context
+#
+# Run Kubesec to identify issues:
+#   curl -sSX POST --data-binary @insecure_inference_deployment.yaml \
+#     https://v2.kubesec.io/scan
+# =============================================================================

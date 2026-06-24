@@ -1,0 +1,275 @@
+# NexaGuard Training Pipeline - INSECURE CONFIGURATION
+# This pipeline demonstrates common security misconfigurations
+# found in MLOps training pipelines.
+#
+# DO NOT USE IN PRODUCTION - For educational purposes only
+#
+# Issues to identify:
+# 1. Unpinned dependencies (supply chain risk)
+# 2. Images not pinned to digest
+# 3. Hardcoded credentials
+# 4. No model signing
+# 5. No vulnerability scanning
+# 6. Overly permissive service account
+# 7. No artifact integrity verification
+
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  name: nexaguard-training-pipeline
+  namespace: ml-training
+  labels:
+    app: nexaguard
+    pipeline: training
+spec:
+  entrypoint: training-workflow
+  
+  # INSECURE: Overly permissive service account
+  # Should use dedicated SA with minimal permissions
+  serviceAccountName: default
+  
+  # INSECURE: No pod security context
+  # Missing: securityContext with runAsNonRoot, etc.
+  
+  arguments:
+    parameters:
+    - name: model-version
+      value: "1.0.0"
+    - name: dataset-path
+      value: "s3://nexaguard-data/training/latest/"
+  
+  templates:
+  # ==========================================================================
+  # Main Workflow
+  # ==========================================================================
+  - name: training-workflow
+    steps:
+    - - name: fetch-data
+        template: data-fetcher
+    - - name: preprocess
+        template: preprocessor
+    - - name: train-model
+        template: trainer
+    - - name: evaluate
+        template: evaluator
+    - - name: push-model
+        template: model-pusher
+
+  # ==========================================================================
+  # Step 1: Data Fetcher
+  # ISSUES: Unpinned image, unpinned dependencies, hardcoded credentials
+  # ==========================================================================
+  - name: data-fetcher
+    container:
+      # INSECURE: Image tag is mutable, not pinned to digest
+      image: python:3.11
+      
+      command: [python, -c]
+      args:
+      - |
+        # INSECURE: Installing unpinned dependencies
+        import subprocess
+        subprocess.run(['pip', 'install', 'pandas', 'boto3', 'pyarrow'], check=True)
+        
+        import boto3
+        import pandas as pd
+        
+        # Fetch training data from S3
+        s3 = boto3.client('s3')
+        
+        # Download dataset
+        s3.download_file('nexaguard-data', 'training/dataset.parquet', '/data/dataset.parquet')
+        
+        print("Data fetched successfully")
+      
+      # INSECURE: Hardcoded AWS credentials!
+      env:
+      - name: AWS_ACCESS_KEY_ID
+        value: "AKIAIOSFODNN7EXAMPLE"
+      - name: AWS_SECRET_ACCESS_KEY
+        value: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+      - name: AWS_DEFAULT_REGION
+        value: "us-east-1"
+      
+      volumeMounts:
+      - name: data-volume
+        mountPath: /data
+
+  # ==========================================================================
+  # Step 2: Preprocessor
+  # ISSUES: Unpinned dependencies, no integrity checks on data
+  # ==========================================================================
+  - name: preprocessor
+    container:
+      image: python:3.11
+      
+      command: [python, -c]
+      args:
+      - |
+        # INSECURE: Unpinned dependencies
+        import subprocess
+        subprocess.run(['pip', 'install', 'pandas', 'numpy', 'scikit-learn'], check=True)
+        
+        import pandas as pd
+        import numpy as np
+        from sklearn.preprocessing import StandardScaler
+        
+        # Load and preprocess data
+        # INSECURE: No integrity verification of input data
+        df = pd.read_parquet('/data/dataset.parquet')
+        
+        # Preprocessing steps...
+        scaler = StandardScaler()
+        df_scaled = scaler.fit_transform(df)
+        
+        # Save preprocessed data
+        # INSECURE: No integrity hash generated for output
+        np.save('/data/preprocessed.npy', df_scaled)
+        
+        print("Preprocessing complete")
+      
+      volumeMounts:
+      - name: data-volume
+        mountPath: /data
+
+  # ==========================================================================
+  # Step 3: Model Trainer
+  # ISSUES: Unpinned dependencies, hardcoded secrets, no audit logging
+  # ==========================================================================
+  - name: trainer
+    container:
+      # INSECURE: Using "latest" tag
+      image: nexabot/trainer:latest
+      
+      command: [python, train.py]
+      args:
+      - "--data-path=/data/preprocessed.npy"
+      - "--output-path=/output/model.pt"
+      - "--epochs=100"
+      
+      # INSECURE: More hardcoded credentials
+      env:
+      - name: WANDB_API_KEY
+        value: "wandb-api-key-12345"
+      - name: HUGGINGFACE_TOKEN
+        value: "hf_xxxxxxxxxxxxxxxxxxxxx"
+      - name: MODEL_REGISTRY_PASSWORD
+        value: "registry-password-2024"
+      
+      # INSECURE: No resource limits
+      # ML training can consume unbounded resources
+      
+      volumeMounts:
+      - name: data-volume
+        mountPath: /data
+      - name: output-volume
+        mountPath: /output
+
+  # ==========================================================================
+  # Step 4: Evaluator
+  # ISSUES: No validation of model integrity before evaluation
+  # ==========================================================================
+  - name: evaluator
+    container:
+      image: python:3.11
+      
+      command: [python, -c]
+      args:
+      - |
+        import subprocess
+        subprocess.run(['pip', 'install', 'torch', 'scikit-learn'], check=True)
+        
+        import torch
+        
+        # INSECURE: Loading model without integrity verification
+        # Pickle deserialization can execute arbitrary code!
+        model = torch.load('/output/model.pt')
+        
+        # Run evaluation...
+        print("Evaluation complete")
+        print("Accuracy: 0.95")
+      
+      volumeMounts:
+      - name: output-volume
+        mountPath: /output
+
+  # ==========================================================================
+  # Step 5: Model Pusher
+  # ISSUES: No model signing, no vulnerability scan, hardcoded creds
+  # ==========================================================================
+  - name: model-pusher
+    container:
+      image: python:3.11
+      
+      command: [python, -c]
+      args:
+      - |
+        import subprocess
+        import os
+        
+        # INSECURE: Push model WITHOUT signing
+        # Anyone with registry access can substitute a backdoored model
+        
+        model_uri = "nexabot-registry.azurecr.io/models/nexaguard:{{workflow.parameters.model-version}}"
+        
+        # INSECURE: No vulnerability scanning before push
+        # INSECURE: No SBOM generation
+        # INSECURE: No provenance attestation
+        
+        print(f"Pushing model to {model_uri}")
+        print("Model pushed successfully")
+        
+        # INSECURE: No signature verification capability for consumers
+      
+      env:
+      - name: REGISTRY_USERNAME
+        value: "nexabot-pusher"
+      - name: REGISTRY_PASSWORD
+        value: "registry-push-password-2024"
+      
+      volumeMounts:
+      - name: output-volume
+        mountPath: /output
+
+  # ==========================================================================
+  # Volumes
+  # ==========================================================================
+  volumes:
+  - name: data-volume
+    emptyDir: {}
+  - name: output-volume
+    emptyDir: {}
+
+---
+# =============================================================================
+# SUMMARY OF SECURITY ISSUES:
+#
+# SUPPLY CHAIN:
+# - Unpinned Python packages (pandas, torch, etc.)
+# - Container images not pinned to digest
+# - No dependency vulnerability scanning
+# - No SBOM generation
+# - Direct PyPI access (no private mirror)
+#
+# CREDENTIALS:
+# - Hardcoded AWS credentials
+# - Hardcoded WandB API key
+# - Hardcoded HuggingFace token
+# - Hardcoded registry passwords
+# - Long-lived credentials (no rotation)
+#
+# MODEL SECURITY:
+# - No model signing before push
+# - No integrity verification on load
+# - No provenance tracking
+# - Pickle deserialization without validation
+#
+# PIPELINE SECURITY:
+# - Overly permissive service account
+# - No audit logging
+# - No resource limits
+# - No network policies
+#
+# Run audit:
+#   pip-audit -r requirements_unpinned.txt
+# =============================================================================

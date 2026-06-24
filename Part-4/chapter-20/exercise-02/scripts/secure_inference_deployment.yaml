@@ -1,0 +1,341 @@
+# NexaGuard Inference Service - SECURE CONFIGURATION
+# This manifest demonstrates Kubernetes security best practices
+# for ML inference workloads based on Chapter 20 recommendations.
+#
+# Compare with insecure_inference_deployment.yaml to see the differences
+
+# =============================================================================
+# Namespace with Pod Security Standards
+# =============================================================================
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ml-serving
+  labels:
+    # Enforce Pod Security Standards
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+
+---
+# =============================================================================
+# Service Account with Minimal Permissions
+# =============================================================================
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: nexaguard-inference-sa
+  namespace: ml-serving
+  labels:
+    app: nexaguard-inference
+automountServiceAccountToken: false  # Don't mount token unless needed
+
+---
+# =============================================================================
+# External Secrets (reference - actual Secret would come from secret store)
+# =============================================================================
+apiVersion: v1
+kind: Secret
+metadata:
+  name: nexaguard-secrets
+  namespace: ml-serving
+  labels:
+    app: nexaguard-inference
+type: Opaque
+# In production, use External Secrets Operator or Secrets Store CSI Driver
+# to sync from HashiCorp Vault, AWS Secrets Manager, or Azure Key Vault
+data:
+  # Base64 encoded - in real deployment, these come from external secret store
+  model-api-key: cGxhY2Vob2xkZXI=  # placeholder
+  database-password: cGxhY2Vob2xkZXI=  # placeholder
+
+---
+# =============================================================================
+# Secure Deployment
+# =============================================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nexaguard-inference
+  namespace: ml-serving
+  labels:
+    app: nexaguard-inference
+    version: v1.0.0
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: nexaguard-inference
+  template:
+    metadata:
+      labels:
+        app: nexaguard-inference
+        version: v1.0.0
+      annotations:
+        # Enable Prometheus scraping
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9090"
+    spec:
+      # SECURE: Dedicated service account
+      serviceAccountName: nexaguard-inference-sa
+      
+      # SECURE: Pod-level security context
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      
+      containers:
+      - name: inference-server
+        # SECURE: Image pinned to digest (immutable reference)
+        image: nexabot/nexaguard@sha256:abc123def456...  # Use actual digest
+        imagePullPolicy: Always
+        
+        ports:
+        - containerPort: 8080
+          name: http
+          protocol: TCP
+        - containerPort: 9090
+          name: metrics
+          protocol: TCP
+        
+        # SECURE: Secrets from Kubernetes Secrets (or external secret store)
+        env:
+        - name: MODEL_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: nexaguard-secrets
+              key: model-api-key
+        - name: DATABASE_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: nexaguard-secrets
+              key: database-password
+        # Non-sensitive configuration
+        - name: LOG_LEVEL
+          value: "INFO"
+        - name: MAX_BATCH_SIZE
+          value: "32"
+        
+        # SECURE: Container-level security context
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 1000
+          readOnlyRootFilesystem: true
+          allowPrivilegeEscalation: false
+          privileged: false
+          capabilities:
+            drop:
+              - ALL
+        
+        # SECURE: Resource limits prevent DoS
+        resources:
+          limits:
+            memory: "4Gi"
+            cpu: "2"
+            # GPU access via NVIDIA device plugin (no privileged mode needed!)
+            nvidia.com/gpu: 1
+          requests:
+            memory: "2Gi"
+            cpu: "1"
+            nvidia.com/gpu: 1
+        
+        volumeMounts:
+        # SECURE: Use emptyDir for model cache (not hostPath)
+        - name: model-cache
+          mountPath: /models
+        - name: tmp-volume
+          mountPath: /tmp
+        
+        # Health checks
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          failureThreshold: 3
+        
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 8080
+          initialDelaySeconds: 5
+          periodSeconds: 5
+          failureThreshold: 3
+        
+        # Startup probe for slow-starting ML models
+        startupProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          initialDelaySeconds: 10
+          periodSeconds: 10
+          failureThreshold: 30  # Allow 5 minutes for model loading
+      
+      volumes:
+      # SECURE: emptyDir instead of hostPath
+      - name: model-cache
+        emptyDir:
+          sizeLimit: 10Gi
+      - name: tmp-volume
+        emptyDir:
+          sizeLimit: 1Gi
+      
+      # SECURE: Node affinity for GPU nodes
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: nvidia.com/gpu
+                operator: Exists
+        # Anti-affinity to spread across nodes
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchExpressions:
+                - key: app
+                  operator: In
+                  values:
+                  - nexaguard-inference
+              topologyKey: kubernetes.io/hostname
+      
+      # Toleration for GPU nodes
+      tolerations:
+      - key: nvidia.com/gpu
+        operator: Exists
+        effect: NoSchedule
+
+---
+# =============================================================================
+# Network Policy - Restrict Traffic
+# =============================================================================
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: nexaguard-inference-netpol
+  namespace: ml-serving
+spec:
+  podSelector:
+    matchLabels:
+      app: nexaguard-inference
+  policyTypes:
+    - Ingress
+    - Egress
+  
+  # SECURE: Only allow ingress from API gateway
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              name: api-gateway
+        - podSelector:
+            matchLabels:
+              app: api-gateway
+      ports:
+        - protocol: TCP
+          port: 8080
+    # Allow Prometheus scraping
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              name: monitoring
+      ports:
+        - protocol: TCP
+          port: 9090
+  
+  # SECURE: Restricted egress
+  egress:
+    # DNS resolution
+    - to:
+        - namespaceSelector: {}
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+    # Model registry (internal)
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              name: ml-platform
+        - podSelector:
+            matchLabels:
+              app: model-registry
+      ports:
+        - protocol: TCP
+          port: 443
+    # Logging/monitoring
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              name: monitoring
+      ports:
+        - protocol: TCP
+          port: 443
+
+---
+# =============================================================================
+# Pod Disruption Budget - Maintain Availability
+# =============================================================================
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: nexaguard-inference-pdb
+  namespace: ml-serving
+spec:
+  minAvailable: 2  # Maintain at least 2 pods during disruptions
+  selector:
+    matchLabels:
+      app: nexaguard-inference
+
+---
+# =============================================================================
+# Service
+# =============================================================================
+apiVersion: v1
+kind: Service
+metadata:
+  name: nexaguard-inference-svc
+  namespace: ml-serving
+  labels:
+    app: nexaguard-inference
+spec:
+  selector:
+    app: nexaguard-inference
+  ports:
+  - port: 80
+    targetPort: 8080
+    name: http
+  - port: 9090
+    targetPort: 9090
+    name: metrics
+  type: ClusterIP
+  # SECURE: Only expose via Ingress, not LoadBalancer
+
+---
+# =============================================================================
+# SUMMARY OF SECURITY CONTROLS:
+#
+# 1. Pod Security Standards: Namespace enforces "restricted" profile
+# 2. Service Account: Dedicated SA with minimal permissions
+# 3. Security Context: Non-root, read-only filesystem, no privilege escalation
+# 4. Capabilities: All dropped
+# 5. Secrets: From Kubernetes Secrets (or external secret store)
+# 6. Resource Limits: CPU, memory, and GPU limits set
+# 7. Image: Pinned to digest (immutable)
+# 8. Volumes: emptyDir instead of hostPath
+# 9. Network Policy: Restricted ingress and egress
+# 10. PodDisruptionBudget: Maintains availability
+#
+# Run Kubesec to verify:
+#   curl -sSX POST --data-binary @secure_inference_deployment.yaml \
+#     https://v2.kubesec.io/scan
+# =============================================================================

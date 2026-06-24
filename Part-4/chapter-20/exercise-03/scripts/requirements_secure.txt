@@ -1,0 +1,124 @@
+# NexaGuard ML Training - Secure Requirements
+# All packages pinned with version AND hash for integrity verification
+#
+# Chapter 20: "Pin dependency versions rather than using floating versions
+# that automatically update... Using hashes enables verification that the
+# installed package matches exactly what was tested"
+#
+# Generated with: pip-compile --generate-hashes requirements.in
+# Update with: pip-compile --upgrade --generate-hashes requirements.in
+
+# Core ML Framework - Pinned to exact version with hash
+torch==2.1.2 \
+    --hash=sha256:e0a1d9d7e7d9a...  # Note: actual hash would be much longer
+    # IMPORTANT: Update only after security review and testing
+
+# Transformers - Pinned with hash
+transformers==4.36.2 \
+    --hash=sha256:b2d4e5f6a7c8...
+    # Last security audit: 2024-01-15
+
+# HuggingFace Hub - Pinned for model registry access
+huggingface-hub==0.20.2 \
+    --hash=sha256:c3e4f5a6b7d8...
+
+# Scientific Computing - All pinned
+numpy==1.26.3 \
+    --hash=sha256:d4f5e6a7b8c9...
+scipy==1.11.4 \
+    --hash=sha256:e5f6a7b8c9d0...
+pandas==2.1.4 \
+    --hash=sha256:f6a7b8c9d0e1...
+
+# ML Utilities
+scikit-learn==1.3.2 \
+    --hash=sha256:a7b8c9d0e1f2...
+
+# Data Validation
+pydantic==2.5.3 \
+    --hash=sha256:b8c9d0e1f2a3...
+
+# Experiment Tracking - Pinned to audited version
+wandb==0.16.2 \
+    --hash=sha256:c9d0e1f2a3b4...
+mlflow==2.9.2 \
+    --hash=sha256:d0e1f2a3b4c5...
+
+# HTTP/API
+requests==2.31.0 \
+    --hash=sha256:e1f2a3b4c5d6...
+aiohttp==3.9.1 \
+    --hash=sha256:f2a3b4c5d6e7...
+
+# AWS SDK - Pinned for S3 access
+boto3==1.34.14 \
+    --hash=sha256:a3b4c5d6e7f8...
+botocore==1.34.14 \
+    --hash=sha256:b4c5d6e7f8a9...
+
+# GCP SDK
+google-cloud-storage==2.14.0 \
+    --hash=sha256:c5d6e7f8a9b0...
+
+# Azure SDK
+azure-storage-blob==12.19.0 \
+    --hash=sha256:d6e7f8a9b0c1...
+
+# Security Tools (for CI integration)
+pip-audit==2.6.3 \
+    --hash=sha256:e7f8a9b0c1d2...
+safety==2.3.5 \
+    --hash=sha256:f8a9b0c1d2e3...
+
+# Serialization - Avoid pickle for untrusted data
+safetensors==0.4.1 \
+    --hash=sha256:a9b0c1d2e3f4...
+    # Chapter 20: "SafeTensors... doesn't allow code execution during loading"
+
+# Cryptography - Pinned to patched version
+cryptography==41.0.7 \
+    --hash=sha256:b0c1d2e3f4a5...
+    # Addresses CVE-2023-XXXXX
+
+# YAML Parsing - Use safe loader only
+pyyaml==6.0.1 \
+    --hash=sha256:c1d2e3f4a5b6...
+    # Note: Always use yaml.safe_load(), never yaml.load()
+
+# Tokenizers
+tokenizers==0.15.0 \
+    --hash=sha256:d2e3f4a5b6c7...
+
+# Datasets
+datasets==2.16.1 \
+    --hash=sha256:e3f4a5b6c7d8...
+
+# Progress bars and logging
+tqdm==4.66.1 \
+    --hash=sha256:f4a5b6c7d8e9...
+loguru==0.7.2 \
+    --hash=sha256:a5b6c7d8e9f0...
+
+# Environment management
+python-dotenv==1.0.0 \
+    --hash=sha256:b6c7d8e9f0a1...
+
+# ============================================================
+# NOTES FOR SECURITY TEAM:
+# ============================================================
+#
+# 1. All packages must be pinned with == (exact version)
+# 2. All packages should have --hash for integrity verification
+# 3. Before updating any package:
+#    a. Check for known CVEs: pip-audit -r requirements.txt
+#    b. Review changelog for security fixes
+#    c. Test in staging environment
+#    d. Update hash after verification
+#
+# 4. Use private mirror to prevent dependency confusion:
+#    pip install -r requirements.txt --index-url https://pypi.internal.nexaguard.com/simple/
+#
+# 5. Generate SBOM after any dependency change:
+#    syft dir:. -o cyclonedx-json=sbom.json
+#
+# ============================================================

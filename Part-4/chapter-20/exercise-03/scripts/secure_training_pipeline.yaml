@@ -1,0 +1,517 @@
+# NexaGuard ML Training Pipeline - SECURE VERSION
+# This demonstrates proper supply chain security practices
+#
+# Chapter 20: "Pin dependency versions rather than using floating versions
+# that automatically update... Use private artifact mirrors rather than
+# fetching directly from public repositories"
+
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  name: nexaguard-training-secure
+  namespace: ml-pipelines
+  labels:
+    app: nexaguard
+    component: training
+    security-level: production
+spec:
+  # Use a dedicated service account with minimal permissions
+  serviceAccountName: ml-training-runner
+  
+  # Set automount to false - only mount when needed
+  automountServiceAccountToken: false
+  
+  # Security context for the workflow
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+  
+  # Timeout to prevent runaway jobs
+  activeDeadlineSeconds: 14400  # 4 hours max
+  
+  # Pod-level garbage collection
+  podGC:
+    strategy: OnPodCompletion
+  
+  # Use workflow-level artifact repository (no inline credentials)
+  artifactRepositoryRef:
+    configMap: artifact-repository-config
+    key: default-v1
+  
+  arguments:
+    parameters:
+      - name: model-name
+        value: "nexaguard-threat-detector"
+      - name: training-data-path
+        value: "s3://nexaguard-ml/training-data/v2/"
+      - name: epochs
+        value: "50"
+      - name: experiment-name
+        value: "threat-detection-v2"
+  
+  entrypoint: secure-training-pipeline
+  
+  # Volume claim templates for secure storage
+  volumeClaimTemplates:
+    - metadata:
+        name: workspace
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: encrypted-ssd
+        resources:
+          requests:
+            storage: 100Gi
+  
+  templates:
+    - name: secure-training-pipeline
+      dag:
+        tasks:
+          - name: verify-dependencies
+            template: dependency-verification
+          
+          - name: pull-training-data
+            template: data-pull-secure
+            dependencies: [verify-dependencies]
+          
+          - name: train-model
+            template: model-training-secure
+            dependencies: [pull-training-data]
+          
+          - name: security-scan
+            template: security-scan-artifacts
+            dependencies: [train-model]
+          
+          - name: sign-model
+            template: model-signing
+            dependencies: [security-scan]
+          
+          - name: generate-sbom
+            template: sbom-generation
+            dependencies: [train-model]
+          
+          - name: push-to-registry
+            template: registry-push-secure
+            dependencies: [sign-model, generate-sbom]
+    
+    # Step 1: Verify all dependencies are pinned and not vulnerable
+    - name: dependency-verification
+      container:
+        # Use image with digest for immutability
+        image: python:3.11-slim@sha256:abc123...  # Pin to specific digest
+        command: ["sh", "-c"]
+        args:
+          - |
+            set -e
+            echo "Verifying dependencies..."
+            
+            # Install verification tools
+            pip install pip-audit safety --quiet
+            
+            # Verify requirements file has pinned versions
+            echo "Checking for unpinned dependencies..."
+            grep -E '^[a-zA-Z]' /config/requirements.txt | while read line; do
+              if ! echo "$line" | grep -qE '==|@sha256:'; then
+                echo "ERROR: Unpinned dependency: $line"
+                exit 1
+              fi
+            done
+            
+            # Run vulnerability scan
+            echo "Scanning for vulnerabilities..."
+            pip-audit -r /config/requirements.txt --strict
+            
+            echo "✓ All dependencies verified"
+        
+        volumeMounts:
+          - name: requirements-config
+            mountPath: /config
+            readOnly: true
+        
+        # Run as non-root with minimal capabilities
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 1000
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+        
+        resources:
+          requests:
+            cpu: 500m
+            memory: 512Mi
+          limits:
+            cpu: 1000m
+            memory: 1Gi
+    
+    # Step 2: Pull training data securely
+    - name: data-pull-secure
+      container:
+        image: amazon/aws-cli:2.15.0@sha256:def456...  # Pin to digest
+        command: ["sh", "-c"]
+        args:
+          - |
+            set -e
+            echo "Pulling training data..."
+            
+            # Use IAM role for service account (IRSA) - no credentials in pod
+            aws s3 sync {{workflow.parameters.training-data-path}} /data/training \
+              --no-progress \
+              --only-show-errors
+            
+            # Verify data integrity
+            echo "Verifying data checksums..."
+            aws s3 cp {{workflow.parameters.training-data-path}}checksums.sha256 /tmp/
+            cd /data/training && sha256sum -c /tmp/checksums.sha256
+            
+            echo "✓ Data verified"
+        
+        volumeMounts:
+          - name: workspace
+            mountPath: /data
+        
+        # Credentials via projected volume (IRSA token)
+        envFrom: []
+        env:
+          - name: AWS_REGION
+            value: us-west-2
+          - name: AWS_STS_REGIONAL_ENDPOINTS
+            value: regional
+        
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 1000
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+        
+        resources:
+          requests:
+            cpu: 500m
+            memory: 1Gi
+          limits:
+            cpu: 2000m
+            memory: 4Gi
+    
+    # Step 3: Train model with security controls
+    - name: model-training-secure
+      container:
+        # Use internal registry with signed, scanned image
+        image: nexaguard-registry.internal/ml-training:v2.1.0@sha256:789abc...
+        command: ["python", "-m", "nexaguard.train"]
+        args:
+          - "--config=/config/training-config.yaml"
+          - "--data-dir=/data/training"
+          - "--output-dir=/data/models"
+          - "--experiment={{workflow.parameters.experiment-name}}"
+        
+        volumeMounts:
+          - name: workspace
+            mountPath: /data
+          - name: training-config
+            mountPath: /config
+            readOnly: true
+        
+        # No hardcoded credentials - use external secrets operator
+        env:
+          - name: WANDB_API_KEY
+            valueFrom:
+              secretKeyRef:
+                name: ml-secrets
+                key: wandb-api-key
+          - name: MLFLOW_TRACKING_URI
+            value: "https://mlflow.internal.nexaguard.com"
+          - name: MLFLOW_TRACKING_TOKEN
+            valueFrom:
+              secretKeyRef:
+                name: ml-secrets
+                key: mlflow-token
+        
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 1000
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
+        
+        resources:
+          requests:
+            cpu: 4
+            memory: 32Gi
+            nvidia.com/gpu: 1
+          limits:
+            cpu: 8
+            memory: 64Gi
+            nvidia.com/gpu: 1
+    
+    # Step 4: Security scan artifacts before publishing
+    - name: security-scan-artifacts
+      container:
+        image: aquasec/trivy:0.48.0@sha256:fedcba...
+        command: ["sh", "-c"]
+        args:
+          - |
+            set -e
+            echo "Scanning artifacts for security issues..."
+            
+            # Scan the model artifact for malicious code
+            trivy fs /data/models --scanners vuln,secret,misconfig \
+              --severity HIGH,CRITICAL \
+              --exit-code 1
+            
+            # Verify no secrets in output
+            trivy fs /data/models --scanners secret --exit-code 1
+            
+            echo "✓ Security scan passed"
+        
+        volumeMounts:
+          - name: workspace
+            mountPath: /data
+            readOnly: true
+        
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 1000
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+        
+        resources:
+          requests:
+            cpu: 1
+            memory: 2Gi
+          limits:
+            cpu: 2
+            memory: 4Gi
+    
+    # Step 5: Sign model with Sigstore/cosign
+    - name: model-signing
+      container:
+        image: gcr.io/projectsigstore/cosign:v2.2.0@sha256:abc789...
+        command: ["sh", "-c"]
+        args:
+          - |
+            set -e
+            echo "Signing model artifacts..."
+            
+            # Create model archive
+            cd /data/models
+            tar czf model-archive.tar.gz *
+            
+            # Sign with keyless signing (Fulcio + OIDC)
+            cosign sign-blob \
+              --yes \
+              --oidc-issuer=https://token.actions.githubusercontent.com \
+              model-archive.tar.gz > model-archive.tar.gz.sig
+            
+            # Generate attestation
+            cosign attest \
+              --yes \
+              --predicate=/tmp/attestation.json \
+              --type=slsaprovenance \
+              model-archive.tar.gz
+            
+            echo "✓ Model signed with Sigstore"
+            echo "Signature: model-archive.tar.gz.sig"
+        
+        volumeMounts:
+          - name: workspace
+            mountPath: /data
+          - name: signing-config
+            mountPath: /config
+            readOnly: true
+        
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 1000
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
+        
+        resources:
+          requests:
+            cpu: 500m
+            memory: 512Mi
+          limits:
+            cpu: 1
+            memory: 1Gi
+    
+    # Step 6: Generate SBOM for the pipeline output
+    - name: sbom-generation
+      container:
+        image: anchore/syft:v0.100.0@sha256:xyz123...
+        command: ["sh", "-c"]
+        args:
+          - |
+            set -e
+            echo "Generating SBOM..."
+            
+            # Generate SBOM in CycloneDX format
+            syft /data/models -o cyclonedx-json=/data/models/sbom.json
+            
+            # Also generate in SPDX format
+            syft /data/models -o spdx-json=/data/models/sbom-spdx.json
+            
+            echo "✓ SBOM generated"
+            echo "Components:"
+            cat /data/models/sbom.json | jq '.components | length'
+        
+        volumeMounts:
+          - name: workspace
+            mountPath: /data
+        
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 1000
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+        
+        resources:
+          requests:
+            cpu: 500m
+            memory: 1Gi
+          limits:
+            cpu: 1
+            memory: 2Gi
+    
+    # Step 7: Push to registry with attestations
+    - name: registry-push-secure
+      container:
+        image: gcr.io/go-containerregistry/crane:v0.18.0@sha256:abc456...
+        command: ["sh", "-c"]
+        args:
+          - |
+            set -e
+            echo "Pushing to secure registry..."
+            
+            MODEL_TAG="nexaguard-registry.internal/models/{{workflow.parameters.model-name}}:$(date +%Y%m%d-%H%M%S)"
+            
+            # Push model with OCI artifacts
+            crane push /data/models/model-archive.tar.gz $MODEL_TAG
+            
+            # Attach signature
+            crane push /data/models/model-archive.tar.gz.sig ${MODEL_TAG}.sig
+            
+            # Attach SBOM as artifact
+            crane push /data/models/sbom.json ${MODEL_TAG}.sbom
+            
+            echo "✓ Model pushed to registry: $MODEL_TAG"
+            echo "✓ Signature attached: ${MODEL_TAG}.sig"
+            echo "✓ SBOM attached: ${MODEL_TAG}.sbom"
+        
+        volumeMounts:
+          - name: workspace
+            mountPath: /data
+            readOnly: true
+        
+        # Use workload identity for registry auth
+        env:
+          - name: GOOGLE_APPLICATION_CREDENTIALS
+            value: /var/run/secrets/gcp/key.json
+        
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 1000
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+        
+        resources:
+          requests:
+            cpu: 500m
+            memory: 512Mi
+          limits:
+            cpu: 1
+            memory: 1Gi
+
+---
+# Network Policy to restrict pipeline network access
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: training-pipeline-netpol
+  namespace: ml-pipelines
+spec:
+  podSelector:
+    matchLabels:
+      workflows.argoproj.io/workflow: nexaguard-training-secure
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress: []  # No inbound traffic needed
+  egress:
+    - to:
+        # Allow internal registry
+        - namespaceSelector:
+            matchLabels:
+              name: container-registry
+        # Allow S3 via VPC endpoint
+        - ipBlock:
+            cidr: 10.0.0.0/16  # VPC CIDR
+      ports:
+        - port: 443
+          protocol: TCP
+    - to:
+        # Allow DNS
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+        - podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+
+---
+# Secret with ExternalSecrets Operator integration
+# (actual secrets are NOT stored in YAML)
+apiVersion: external-secrets.io/v1beta1
+kind: ExternalSecret
+metadata:
+  name: ml-secrets
+  namespace: ml-pipelines
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    name: aws-secrets-manager
+    kind: ClusterSecretStore
+  target:
+    name: ml-secrets
+    creationPolicy: Owner
+  data:
+    - secretKey: wandb-api-key
+      remoteRef:
+        key: nexaguard/ml/wandb
+        property: api-key
+    - secretKey: mlflow-token
+      remoteRef:
+        key: nexaguard/ml/mlflow
+        property: tracking-token
+    - secretKey: huggingface-token
+      remoteRef:
+        key: nexaguard/ml/huggingface
+        property: token
+
+---
+# Service account with minimal permissions
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ml-training-runner
+  namespace: ml-pipelines
+  annotations:
+    # AWS IRSA annotation
+    eks.amazonaws.com/role-arn: arn:aws:iam::123456789:role/nexaguard-ml-training
+    # GKE Workload Identity
+    iam.gke.io/gcp-service-account: ml-training@nexaguard-prod.iam.gserviceaccount.com
+automountServiceAccountToken: false

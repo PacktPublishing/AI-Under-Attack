@@ -1,0 +1,81 @@
+# NexaGuard Training Pipeline - INSECURE Requirements
+# 
+# This requirements file demonstrates common mistakes:
+# 1. No version pinning (supply chain risk)
+# 2. No hash verification
+# 3. Overly broad dependencies
+#
+# Any of these packages could be compromised, and the pipeline
+# would automatically pull the malicious version.
+
+# Core ML frameworks - UNPINNED
+torch
+transformers
+accelerate
+datasets
+
+# Data processing - UNPINNED
+numpy
+pandas
+pyarrow
+scipy
+
+# ML utilities - UNPINNED
+scikit-learn
+xgboost
+lightgbm
+
+# Cloud SDKs - UNPINNED
+boto3
+google-cloud-storage
+azure-storage-blob
+
+# Experiment tracking - UNPINNED
+wandb
+mlflow
+tensorboard
+
+# HTTP and API - UNPINNED
+requests
+httpx
+aiohttp
+
+# Serialization - UNPINNED (pickle vulnerabilities!)
+joblib
+cloudpickle
+
+# Utilities - UNPINNED
+tqdm
+pyyaml
+python-dotenv
+click
+
+# Testing (shouldn't be in production requirements)
+pytest
+pytest-cov
+
+# =============================================================================
+# SECURITY ISSUES WITH THIS FILE:
+#
+# 1. NO VERSION PINNING
+#    - "torch" could mean 1.0 or 2.0 - behavior changes unpredictably
+#    - A compromised package update propagates automatically
+#
+# 2. NO HASH VERIFICATION
+#    - Can't verify packages weren't tampered with
+#    - Missing: --require-hashes flag support
+#
+# 3. TRANSITIVE DEPENDENCY EXPLOSION
+#    - torch alone pulls 50+ transitive dependencies
+#    - Each one is a potential vulnerability
+#
+# 4. OVERLY BROAD DEPENDENCIES
+#    - Do we really need xgboost AND lightgbm?
+#    - Each dependency increases attack surface
+#
+# 5. MIXED ENVIRONMENTS
+#    - pytest shouldn't be in production requirements
+#    - Should separate dev/test/prod requirements
+#
+# COMPARE WITH: requirements_secure.txt for proper format
+# =============================================================================
