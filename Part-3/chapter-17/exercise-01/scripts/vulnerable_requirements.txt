@@ -6,7 +6,7 @@
 
 # Core AI/ML frameworks
 langchain==0.1.0
-transformers==4.35.0
+transformers==5.3.0
 torch==2.0.0
 sentence-transformers==2.2.2
 
