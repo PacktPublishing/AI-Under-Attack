@@ -41,8 +41,9 @@ pydantic==2.5.3 \
 # Experiment Tracking - Pinned to audited version
 wandb==0.16.2 \
     --hash=sha256:c9d0e1f2a3b4...
-mlflow==2.9.2 \
-    --hash=sha256:d0e1f2a3b4c5...
+mlflow==3.11.1 \
+    --hash=sha256:84e54c4be91b5b2a19039a2673fe688b1d7307ceddacc08af51f8df05b19ee56 \
+    --hash=sha256:8f6bf1238ac04f97664c229dd480380c5c254a78bdb3c0e433e3a0397508b1af
 
 # HTTP/API
 requests==2.31.0 \
