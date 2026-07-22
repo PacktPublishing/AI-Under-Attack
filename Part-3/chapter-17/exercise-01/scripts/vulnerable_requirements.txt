@@ -20,7 +20,7 @@ cryptography==39.0.0
 pyjwt==2.4.0
 
 # Data processing
-pillow==9.3.0
+pillow==12.3.0
 pyyaml==5.4.0
 numpy==1.23.0
 
