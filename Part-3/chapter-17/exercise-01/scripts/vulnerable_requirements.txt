@@ -17,7 +17,7 @@ uvicorn==0.21.0
 
 # Security and cryptography
 cryptography==39.0.0
-pyjwt==2.4.0
+pyjwt==2.13.0
 
 # Data processing
 pillow==9.3.0
