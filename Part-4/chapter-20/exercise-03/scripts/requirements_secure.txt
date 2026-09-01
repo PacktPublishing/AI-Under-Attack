@@ -14,8 +14,9 @@ torch==2.1.2 \
     # IMPORTANT: Update only after security review and testing
 
 # Transformers - Pinned with hash
-transformers==4.36.2 \
-    --hash=sha256:b2d4e5f6a7c8...
+transformers==5.10.1 \
+    --hash=sha256:31112d1dcdfcf9934242acbba891f44e2279ff74b9b8ba4595640e0e04195a3a \
+    --hash=sha256:ccb919ea1b77338b44d0d45d23f7472081906b1bb6ed8e5f5cf4d692d1da03d4
     # Last security audit: 2024-01-15
 
 # HuggingFace Hub - Pinned for model registry access
